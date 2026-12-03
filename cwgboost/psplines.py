@@ -40,6 +40,22 @@ def lambda_for_df(BtB, DtD, df, penalty_order):
     return float(np.exp(brentq(df_gap, -30.0, 60.0, xtol=1e-10)))
 
 
+def penalised_inverse(BtB, penalty_order=2, df=4, lambda_penalty=None):
+    """Returns ``(A_inv, lambda)`` where ``A_inv = (BtB + lambda DtD)^-1``.
+
+    The P-spline coefficients for a response ``y`` are ``A_inv @ (B.T @ y)``. ``A_inv``
+    depends only on the basis, so it can be computed once and reused for every boosting
+    iteration.
+    """
+    n_bases = BtB.shape[0]
+    D = difference_matrix(n_bases, order=penalty_order)
+    DtD = D.T @ D
+    if lambda_penalty is None:
+        lambda_penalty = lambda_for_df(BtB, DtD, df, penalty_order)
+    A_inv = solve(BtB + lambda_penalty * DtD, np.eye(n_bases), assume_a="sym")
+    return A_inv, lambda_penalty
+
+
 class PSpline:
     def __init__(self, penalty_order=2, df=4, lambda_penalty=None):
         self.df = df
@@ -47,15 +63,15 @@ class PSpline:
         self.lambda_penalty = lambda_penalty
 
     def fit(self, B, y):
-        D = difference_matrix(B.shape[1], order=self.penalty_order)
-        DtD = D.T @ D
-        BtB = B.T @ B
-
-        if self.lambda_penalty is None:
-            self.lambda_penalty = lambda_for_df(BtB, DtD, self.df, self.penalty_order)
-
-        self.coeff_ = solve(BtB + self.lambda_penalty * DtD, B.T @ y, assume_a="sym")
+        A_inv, self.lambda_penalty = penalised_inverse(B.T @ B, self.penalty_order, self.df, self.lambda_penalty)
+        self.coeff_ = A_inv @ (B.T @ y)
         return self
+
+    @classmethod
+    def from_coefficients(cls, coeff, penalty_order, df, lambda_penalty):
+        model = cls(penalty_order=penalty_order, df=df, lambda_penalty=lambda_penalty)
+        model.coeff_ = coeff
+        return model
 
     def predict(self, B):
         return B @ self.coeff_
