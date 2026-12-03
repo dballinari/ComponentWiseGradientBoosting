@@ -48,12 +48,6 @@ def test_pspline_recovers_smooth_function():
     np.testing.assert_allclose(model.predict(B), np.sin(x[:, 0]), atol=0.2)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="df -> lambda bisection evaluates trace(inv(I + 1e15 L)), which is numerically "
-    "unstable, so f(a) and f(b) can have the same sign",
-)
 @pytest.mark.parametrize("df", [3, 4, 8])
 def test_pspline_lambda_matches_degrees_of_freedom(df):
     model, B, _, _ = _fit_pspline(df=df)
@@ -84,3 +78,9 @@ def test_pspline_huge_penalty_gives_linear_coefficients():
     model, B, _, _ = _fit_pspline(lambda_penalty=1e8)
     D = difference_matrix(B.shape[1], order=2)
     np.testing.assert_allclose(D @ model.coeff_, 0, atol=1e-5)
+
+
+@pytest.mark.parametrize("df", [2, 1.5, 100])
+def test_pspline_rejects_unreachable_df(df):
+    with pytest.raises(ValueError, match="df must satisfy"):
+        _fit_pspline(df=df)

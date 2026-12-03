@@ -9,7 +9,7 @@ def regime_switching_ar1(n: int):
     u = np.random.normal(0, 1, n+brun_in)
     y = np.zeros(n+brun_in)
     for i in range(1, n+brun_in):
-        y[i] = (-0.5* (x[i]+y[i-1]>0) + 0.9 * (x[i]+y[i-i]<=0)) * y[i-1] + u[i]
+        y[i] = (-0.5* (x[i]+y[i-1]>0) + 0.9 * (x[i]+y[i-1]<=0)) * y[i-1] + u[i]
     return y[-n:]
 
 

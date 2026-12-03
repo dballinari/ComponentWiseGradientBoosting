@@ -10,6 +10,7 @@ def _mse(a, b):
     return float(np.mean((a - b) ** 2))
 
 
+@pytest.mark.filterwarnings("ignore:Some feature values lie outside")
 @pytest.mark.parametrize("base_learner", LEARNERS)
 def test_fit_beats_mean_prediction(base_learner, additive_data, additive_val_data):
     x, y = additive_data
@@ -85,16 +86,66 @@ def test_early_stopping_stops_before_num_steps():
     assert 0 < len(model.models) < 500
 
 
-# --- Known bugs, to be fixed in step 2. strict=True makes these fail once fixed. ---
-
-
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="fit() calls len(y_val) when y_val is None")
 def test_fit_without_validation_data(additive_data):
     x, y = additive_data
-    CWGBoost(num_steps=5).fit(x, y)
+    model = CWGBoost(num_steps=20).fit(x, y)
+    assert len(model.models) == 20
+    assert model.validation_loss_ == []
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError, reason="BaseLearner.ALL is declared but not implemented")
-def test_base_learner_all(additive_data):
+def test_early_stopping_requires_validation_data(additive_data):
     x, y = additive_data
-    CWGBoost(num_steps=5, base_learner=BaseLearner.ALL).fit(x, y, x_val=x, y_val=y)
+    with pytest.raises(ValueError, match="early_stopping_rounds"):
+        CWGBoost(num_steps=5).fit(x, y, early_stopping_rounds=3)
+
+
+@pytest.mark.filterwarnings("ignore:Some feature values lie outside")
+def test_early_stopping_keeps_models_up_to_best_validation_loss():
+    rng = np.random.default_rng(3)
+    x = rng.uniform(-3, 3, (60, 5))
+    y = np.sin(x[:, 0]) + rng.normal(0, 0.5, 60)
+    x_val = rng.uniform(-3, 3, (60, 5))
+    y_val = np.sin(x_val[:, 0]) + rng.normal(0, 0.5, 60)
+    rounds = 5
+    model = CWGBoost(learning_rate=0.5, num_steps=500, df=8)
+    model.fit(x, y, x_val=x_val, y_val=y_val, early_stopping_rounds=rounds)
+    losses = np.array(model.validation_loss_)
+    n_best = len(model.models)
+    # The kept ensemble is the one with the lowest validation loss ...
+    assert losses[n_best - 1] == losses.min()
+    # ... and training stopped exactly `rounds` steps after it.
+    assert len(losses) == n_best + rounds
+    np.testing.assert_allclose(np.mean((model.predict(x_val) - y_val) ** 2), losses.min())
+
+
+def test_base_learner_all_uses_both_learner_types(additive_data):
+    x, y = additive_data
+    model = CWGBoost(num_steps=100, base_learner=BaseLearner.ALL).fit(x, y)
+    assert {m["type"] for m in model.models} == {BaseLearner.PSPLINE, BaseLearner.TREESTUMP}
+    assert np.mean((model.predict(x) - y) ** 2) < 0.1 * np.var(y)
+
+
+@pytest.mark.parametrize("base_learner", [BaseLearner.PSPLINE, BaseLearner.TREESTUMP, BaseLearner.ALL])
+def test_constant_feature_is_ignored(base_learner, additive_data):
+    x, y = additive_data
+    x = x.copy()
+    x[:, 0] = 1.0
+    model = CWGBoost(num_steps=20, base_learner=base_learner).fit(x, y)
+    assert 0 not in {m["feature"] for m in model.models}
+    assert np.isfinite(model.predict(x)).all()
+
+
+def test_small_n_knots_does_not_crash(additive_data):
+    # Used to crash in the df -> lambda search.
+    x, y = additive_data
+    CWGBoost(num_steps=10, n_knots=10).fit(x, y)
+
+
+def test_prediction_outside_training_range_is_constant_and_warns(additive_data):
+    x, y = additive_data
+    model = CWGBoost(num_steps=50).fit(x, y)
+    edge = np.full((1, x.shape[1]), x.max())
+    beyond = edge + 10
+    with pytest.warns(UserWarning, match="outside the training range"):
+        pred_beyond = model.predict(beyond)
+    np.testing.assert_allclose(pred_beyond, model.predict(np.minimum(edge, x.max(axis=0))))
