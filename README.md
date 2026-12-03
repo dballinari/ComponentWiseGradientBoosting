@@ -28,7 +28,7 @@ approach follows Bühlmann & Hothorn (2007) and Schmid & Hothorn (2008).
 pip install cwgboost
 ```
 
-Requires Python 3.9+, NumPy and SciPy.
+Requires Python 3.10+, NumPy and SciPy.
 
 ## Quick start
 

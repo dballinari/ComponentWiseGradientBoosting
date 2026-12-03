@@ -10,7 +10,7 @@ readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 authors = [{ name = "Daniele Ballinari" }]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = ["numpy>=1.22", "scipy>=1.8"]
 keywords = ["gradient boosting", "boosting", "additive models", "P-splines", "GAM", "machine learning"]
 classifiers = [
