@@ -1,3 +1,43 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cwgboost"
+dynamic = ["version"]
+description = "Component-wise gradient boosting for additive models with P-spline and tree-stump base learners"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Daniele Ballinari" }]
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.22", "scipy>=1.8"]
+keywords = ["gradient boosting", "boosting", "additive models", "P-splines", "GAM", "machine learning"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7", "scikit-learn>=1.0"]
+examples = ["matplotlib", "scikit-learn>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/dballinari/ComponentWiseGradientBoosting"
+Source = "https://github.com/dballinari/ComponentWiseGradientBoosting"
+Issues = "https://github.com/dballinari/ComponentWiseGradientBoosting/issues"
+Changelog = "https://github.com/dballinari/ComponentWiseGradientBoosting/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/cwgboost/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "README.md", "CHANGELOG.md", "LICENSE"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
