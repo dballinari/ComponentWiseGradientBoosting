@@ -1,29 +1,44 @@
-
 import numpy as np
-from scipy.linalg import solve, sqrtm
-from scipy.interpolate import BSpline
-from scipy.optimize import bisect
+from scipy.linalg import eigh, solve
+from scipy.optimize import brentq
 
-
-def create_b_spline_basis(x, knots, degree):
-    """Creates a B-spline basis matrix."""
-    n_bases = len(knots) - (degree + 1)
-    basis = np.zeros((len(x), n_bases))
-
-    for i in range(n_bases):
-        coeff = np.zeros(n_bases)
-        coeff[i] = 1
-        spline = BSpline(knots, coeff, degree)
-        basis[:, i] = spline(x)
-
-    return basis
 
 def difference_matrix(n_bases, order=2):
     """Creates a difference penalty matrix of a given order."""
     D = np.eye(n_bases)
-    for i in range(order):
+    for _ in range(order):
         D = np.diff(D, axis=0)
     return D
+
+
+def lambda_for_df(BtB, DtD, df, penalty_order):
+    """Finds the penalty lambda such that the P-spline smoother has `df` degrees of freedom.
+
+    The degrees of freedom are the trace of the hat matrix,
+    ``trace((BtB + lambda * DtD)^-1 BtB) = sum_i 1 / (1 + lambda * e_i)``, where ``e_i`` are
+    the generalised eigenvalues of ``(DtD, BtB)``. The trace decreases monotonically from the
+    number of basis functions (lambda = 0) to ``penalty_order`` (lambda -> inf), so ``df`` must
+    lie strictly between the two.
+    """
+    n_bases = BtB.shape[0]
+    if not penalty_order < df <= n_bases:
+        raise ValueError(
+            f"df must satisfy penalty_order < df <= number of basis functions "
+            f"({penalty_order} < df <= {n_bases}), got df={df}."
+        )
+    # Small ridge keeps BtB positive definite when some basis functions have no data.
+    ridge = 1e-10 * np.trace(BtB) / n_bases
+    eigvals = eigh(DtD, BtB + ridge * np.eye(n_bases), eigvals_only=True)
+    eigvals = np.clip(eigvals, 0, None)
+
+    def df_gap(log_lambda):
+        return np.sum(1.0 / (1.0 + np.exp(log_lambda) * eigvals)) - df
+
+    if df_gap(-30.0) <= 0:
+        return 0.0
+    # Search over log(lambda): df(lambda) is smooth and well behaved on this scale.
+    return float(np.exp(brentq(df_gap, -30.0, 60.0, xtol=1e-10)))
+
 
 class PSpline:
     def __init__(self, penalty_order=2, df=4, lambda_penalty=None):
@@ -34,18 +49,13 @@ class PSpline:
     def fit(self, B, y):
         D = difference_matrix(B.shape[1], order=self.penalty_order)
         DtD = D.T @ D
-        
         BtB = B.T @ B
-        Bty = B.T @ y
-        
-         # find penalty to match degrees of freedom
+
         if self.lambda_penalty is None:
-            Qb =  sqrtm(np.linalg.inv(BtB))
-            L = Qb @ DtD @ Qb
-            self.lambda_penalty = bisect(lambda x: np.linalg.trace( np.linalg.inv(np.eye(L.shape[0])+x * L) ) - self.df, 0, 1e15)
-        
-        P = self.lambda_penalty * DtD
-        self.coeff_ = solve(BtB + P, Bty)
+            self.lambda_penalty = lambda_for_df(BtB, DtD, self.df, self.penalty_order)
+
+        self.coeff_ = solve(BtB + self.lambda_penalty * DtD, B.T @ y, assume_a="sym")
+        return self
 
     def predict(self, B):
         return B @ self.coeff_
