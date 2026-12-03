@@ -2,10 +2,10 @@ import warnings
 from enum import Enum
 
 import numpy as np
-from sklearn.tree import DecisionTreeRegressor
 
 from .basis import create_b_spline_basis
-from .psplines import PSpline
+from .psplines import PSpline, penalised_inverse
+from .stumps import StumpFitter
 
 
 class BaseLearner(Enum):
@@ -58,10 +58,6 @@ class CWGBoost:
             y_val = np.asarray(y_val, dtype=float)
             bases_val = self._bases(x_val, warn_outside_range=False)
 
-        # The lambda penalty of each feature's P-spline is determined once from the degrees of
-        # freedom and then reused in every iteration.
-        lambda_penalties = {}
-
         self.mean_ = np.mean(y)
         f = np.full(len(y), self.mean_)
         self.models = []
@@ -70,30 +66,55 @@ class CWGBoost:
             f_val = np.full(len(y_val), self.mean_)
             best_val_loss, best_n_models = np.mean((y_val - f_val) ** 2), 0
 
+        active = self.active_features_
+        lr = self.learning_rate
+        if BaseLearner.PSPLINE in self._learner_types:
+            # Each feature's penalised inverse (BtB + lambda DtD)^-1 depends only on its basis, so
+            # it is computed once. B_active: (n_active, n_obs, n_bases).
+            B_active = np.ascontiguousarray(bases.pop(BaseLearner.PSPLINE)[:, :, active].transpose(2, 0, 1))
+            BtB = np.matmul(B_active.transpose(0, 2, 1), B_active)
+            A_invs, self.lambda_penalties_ = [], {}
+            for j, feature in enumerate(active):
+                A_inv, lam = penalised_inverse(BtB[j], self.penalty_order, self.df)
+                A_invs.append(A_inv)
+                self.lambda_penalties_[int(feature)] = lam
+            A_invs = np.stack(A_invs) if A_invs else np.empty((0, 0, 0))
+        if BaseLearner.TREESTUMP in self._learner_types:
+            stump_fitter = StumpFitter(x)
+
         for step_i in range(self.num_steps):
             # Only the squared loss is implemented, whose negative gradient is the residual.
             residuals = y - f
+            sq_res = residuals @ residuals
 
             best = None
-            best_loss = np.mean(residuals ** 2)
+            # Sum of squared residuals after the update; it must improve on the current one.
+            best_sse = sq_res
 
             if verbose and (step_i + 1) % 10 == 0:
                 print(f"Step {step_i + 1}/{self.num_steps}")
 
-            for learner_type in self._learner_types:
-                basis = bases[learner_type]
-                for i in self.active_features_:
-                    if learner_type == BaseLearner.TREESTUMP:
-                        base_learner = DecisionTreeRegressor(max_depth=1).fit(basis[:, :, i], residuals)
-                    else:
-                        base_learner = PSpline(penalty_order=self.penalty_order, df=self.df, lambda_penalty=lambda_penalties.get(i))
-                        base_learner.fit(basis[:, :, i], residuals)
-                        lambda_penalties[i] = base_learner.lambda_penalty
-                    pred_base_learner = base_learner.predict(basis[:, :, i])
-                    loss_base_learner = np.mean((residuals - self.learning_rate * pred_base_learner) ** 2)
-                    if loss_base_learner < best_loss:
-                        best_loss = loss_base_learner
-                        best = (learner_type, i, base_learner, pred_base_learner)
+            if len(active) and BaseLearner.PSPLINE in self._learner_types:
+                Btr = np.matmul(residuals, B_active)  # (n_active, n_bases)
+                coeffs = np.matmul(A_invs, Btr[:, :, None])[:, :, 0]
+                preds = np.matmul(B_active, coeffs[:, :, None])[:, :, 0]  # (n_active, n_obs)
+                sse = sq_res - 2 * lr * (preds @ residuals) + lr ** 2 * np.einsum("ij,ij->i", preds, preds)
+                j = int(np.argmin(sse))
+                if sse[j] < best_sse:
+                    best_sse = sse[j]
+                    model = PSpline.from_coefficients(coeffs[j], self.penalty_order, self.df, self.lambda_penalties_[int(active[j])])
+                    best = (BaseLearner.PSPLINE, int(active[j]), model, preds[j])
+
+            if len(active) and BaseLearner.TREESTUMP in self._learner_types:
+                gains, make_stump = stump_fitter.fit(residuals, active)
+                # For a least-squares fit, residuals @ pred == pred @ pred == gain.
+                sse = sq_res - (2 * lr - lr ** 2) * gains
+                j = int(np.argmin(sse))
+                if sse[j] < best_sse:
+                    best_sse = sse[j]
+                    model = make_stump(j)
+                    feature = int(active[j])
+                    best = (BaseLearner.TREESTUMP, feature, model, model.predict(x[:, feature]))
 
             if best is None:
                 break
@@ -138,9 +159,19 @@ class CWGBoost:
     def _predict_from_bases(self, bases, exclude_feature=None):
         n_obs = next(iter(bases.values())).shape[0]
         f = np.full(n_obs, self.mean_)
+        # P-spline base learners are linear in their coefficients, so all learners on the same
+        # feature can be summed into a single coefficient vector before predicting.
+        spline_coeffs = {}
         for model in self.models:
-            if model['feature'] != exclude_feature:
-                f += self.learning_rate * model['model'].predict(bases[model['type']][:, :, model['feature']])
+            feature = model['feature']
+            if feature == exclude_feature:
+                continue
+            if model['type'] == BaseLearner.PSPLINE:
+                spline_coeffs[feature] = spline_coeffs.get(feature, 0) + model['model'].coeff_
+            else:
+                f += self.learning_rate * model['model'].predict(bases[model['type']][:, :, feature])
+        for feature, coeff in spline_coeffs.items():
+            f += self.learning_rate * (bases[BaseLearner.PSPLINE][:, :, feature] @ coeff)
         return f
 
     def feature_importance(self, x, y):
