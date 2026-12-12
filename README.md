@@ -1,6 +1,10 @@
 # cwgboost
 
-[![tests](https://github.com/dballinari/ComponentWiseGradientBoosting/actions/workflows/tests.yml/badge.svg)](https://github.com/dballinari/ComponentWiseGradientBoosting/actions/workflows/tests.yml)
+[![tests](https://github.com/dballinari/ComponentWiseGradientBoosting/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/dballinari/ComponentWiseGradientBoosting/actions/workflows/tests.yml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/dballinari/ComponentWiseGradientBoosting/badges/coverage.json)](https://github.com/dballinari/ComponentWiseGradientBoosting/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/cwgboost)](https://pypi.org/project/cwgboost/)
+[![Python versions](https://img.shields.io/python/required-version-toml?tomlFilePath=https://raw.githubusercontent.com/dballinari/ComponentWiseGradientBoosting/main/pyproject.toml&label=python)](https://pypi.org/project/cwgboost/)
+[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)](https://github.com/dballinari/ComponentWiseGradientBoosting/blob/main/LICENSE)
 
 Component-wise gradient boosting for additive regression models, with P-splines and
 regression stumps as base learners.
