@@ -24,7 +24,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=7", "scikit-learn>=1.0"]
+test = ["pytest>=7", "pytest-cov>=4", "scikit-learn>=1.0"]
 examples = ["matplotlib", "scikit-learn>=1.0"]
 
 [project.urls]
